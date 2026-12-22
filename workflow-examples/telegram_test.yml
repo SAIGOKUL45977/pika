@@ -1,0 +1,65 @@
+name: Pika Telegram delivery test
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Send one test message and one sample Word file to the configured Telegram destination
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pika-telegram-test
+  cancel-in-progress: false
+
+jobs:
+  telegram-test:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == true && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install python-telegram-bot==22.8 python-dotenv==1.2.4 python-docx==1.2.0
+      - name: Check Telegram text and document acknowledgments
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        shell: python
+        run: |
+          import contextlib
+          import io
+          import os
+          import sys
+          import tempfile
+          from pathlib import Path
+          from docx import Document
+
+          if not all(os.getenv(k, '').strip() for k in ('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHANNEL_ID')):
+              sys.exit('Missing Telegram configuration. No send attempted.')
+          sys.path.insert(0, os.environ['GITHUB_WORKSPACE'])
+          from tools import telegram_alert as tg
+
+          with tempfile.TemporaryDirectory() as directory:
+              path = Path(directory) / 'Pika-Telegram-Test.docx'
+              doc = Document()
+              doc.add_heading('Pika delivery test', 0)
+              doc.add_paragraph('Sample document only. No action is required.')
+              doc.save(path)
+              with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                  sent = tg.send_to_telegram('Pika Telegram test (1/2) — checking text delivery.')
+              if not sent:
+                  sys.exit('Text delivery unconfirmed. File skipped.')
+              print('Telegram acknowledged the test message.')
+              with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                  uploaded = tg.send_document_to_telegram(path, 'Pika Telegram test (2/2) — sample Word file.')
+              if not uploaded:
+                  sys.exit('Document delivery unconfirmed. Check the destination before another test.')
+              print('Telegram acknowledged a document with a file ID.')

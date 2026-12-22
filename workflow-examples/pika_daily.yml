@@ -1,0 +1,147 @@
+name: Pika Weekly Run
+
+on:
+  schedule:
+    - cron: '0 2 * * 0'   # Every Sunday 7:30 AM IST
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Choose a silent preview
+        type: choice
+        default: All
+        options:
+          - All
+          - Scholarship Finder
+          - Internship Finder
+          - Hackathon Finder
+          - Project Generator
+          - AI News
+          - GitHub Trending
+
+permissions:
+  contents: read
+
+# Each preview runs in a separate checkout and never pushes history.
+concurrency:
+  group: pika-weekly-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  run-pika:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Hard backstop against any single call hanging indefinitely (e.g.
+    # a known unreliable timeout in the google-genai SDK). Pika normally
+    # completes in under a minute; 10 minutes gives generous headroom
+    # while still guaranteeing the job can't hang forever and eat
+    # Actions minutes indefinitely.
+    timeout-minutes: 10
+    steps: &pika_steps
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: restore public scholarship snapshot
+        if: ${{ github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder' }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pika-public/scholarships.json
+          key: pika-public-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pika-public-v1-
+
+      - name: Run Pika
+        id: run_pika
+        env:
+          PIKA_SCHOLARSHIP_CACHE: ${{ runner.temp }}/pika-public/scholarships.json
+          PIKA_PROJECT_STAGED: 'true'
+          PIKA_PROJECT_GROQ_SCHEDULE: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          PIKA_PROJECT_GROQ_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && (inputs.task == 'Project Generator' || inputs.task == 'All') }}
+          PIKA_TASK: ${{ inputs.task || 'All' }}
+          PIKA_EXPORT_PREVIEWS: ${{ github.event_name == 'workflow_dispatch' }}
+          GROQ_API_KEY: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Internship Finder' || inputs.task == 'Project Generator') && secrets.GROQ_API_KEY || '' }}
+          SLACK_BOT_TOKEN: ${{ github.event_name == 'schedule' && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_PROJECTS_CHANNEL_ID: ${{ github.event_name == 'schedule' && secrets.SLACK_PROJECTS_CHANNEL_ID || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ github.event_name == 'schedule' && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_CHANNEL_ID: ${{ github.event_name == 'schedule' && secrets.TELEGRAM_CHANNEL_ID || '' }}
+          GEMINI_API_KEY: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Project Generator') && secrets.GEMINI_API_KEY || '' }}
+          PIKA_PROFILE_CGPA: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_CGPA || '' }}
+          PIKA_PROFILE_CATEGORY: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_CATEGORY || '' }}
+          PIKA_PROFILE_INCOME: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_INCOME || '' }}
+          PIKA_PROFILE_MARKS_12TH: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_MARKS_12TH || '' }}
+          PIKA_PROFILE_COLLEGE: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_COLLEGE || '' }}
+          PIKA_PROFILE_NAME: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_NAME || '' }}
+          PIKA_PROFILE_DEGREE: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_DEGREE || '' }}
+          PIKA_PROFILE_BRANCH: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_BRANCH || '' }}
+          PIKA_PROFILE_YEAR: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_YEAR || '' }}
+          PIKA_SCHOLARSHIP_APPLICATIONS: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_SCHOLARSHIP_APPLICATIONS || '' }}
+          PIKA_PROFILE_STATE: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_STATE || '' }}
+          PIKA_PROFILE_GENDER: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_GENDER || '' }}
+          PIKA_PROFILE_MARKS_10TH: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_MARKS_10TH || '' }}
+          PIKA_PROFILE_CERTIFICATIONS: ${{ (github.event_name == 'schedule' || !inputs.task || inputs.task == 'All' || inputs.task == 'Scholarship Finder') && secrets.PIKA_PROFILE_CERTIFICATIONS || '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$PIKA_TASK" == All || "$PIKA_TASK" == "Scholarship Finder" ]]; then
+            python -m tools.profile_loader
+          fi
+          python main.py
+
+      - name: save public scholarship snapshot
+        if: ${{ always() && !cancelled() && github.event_name == 'schedule' && (steps.run_pika.outcome == 'success' || steps.run_pika.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pika-public/scholarships.json
+          key: pika-public-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Downloadable text previews
+        if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pika-report-previews
+          path: artifacts/reports/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep Word guide for manual preview
+        if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pika-project-guide-preview
+          path: artifacts/project-guides/*.docx
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Save updated memory files
+        # Preserve successful deliveries even if another feature failed.
+        # Preview runs never write or push delivery history.
+        if: ${{ always() && !cancelled() && github.event_name == 'schedule' && (steps.run_pika.outcome == 'success' || steps.run_pika.outcome == 'failure') }}
+        env:
+          PIKA_PUSH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m tools.stage_memory
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Pika memory [automated]"
+          # Authenticate this push only. Never persist credentials in the checkout.
+          git -c credential.helper= -c 'credential.helper=!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$PIKA_PUSH_TOKEN"; fi; }; f' push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$GITHUB_REF_NAME"
+
+  scheduled-pika:
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps: *pika_steps
