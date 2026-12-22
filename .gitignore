@@ -1,0 +1,22 @@
+.env
+__pycache__/
+*.pyc
+backup_before_fix_2026-10-04/
+Pika-review.zip
+pika_test_log.txt
+tools/profile_config.py
+
+# Private development notes stay outside the code repository.
+/AGENTS.md
+/PIKA_PROGRESS_TRACKER.md
+/artifacts/
+.env.*
+!.env.example
+.venv/
+
+/memory/
+/project-test-results/
+/reports/
+*.docx
+*.log
+*.xlsx
